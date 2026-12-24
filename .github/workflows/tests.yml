@@ -4,6 +4,9 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   otp:
     runs-on: ubuntu-latest
@@ -11,12 +14,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - laravel: ^9.0
-            php: '8.0'
-          - laravel: ^10.0
-            php: '8.1'
-          - laravel: ^11.0
-            php: '8.2'
           - laravel: ^12.0
             php: '8.2'
           - laravel: ^13.0
@@ -25,6 +22,8 @@ jobs:
             php: '8.5'
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
@@ -32,4 +31,32 @@ jobs:
           coverage: none
       - run: composer validate --no-check-publish
       - run: composer require --dev --no-interaction --prefer-dist "laravel/framework:${{ matrix.laravel }}"
+      - run: php -d error_reporting=32767 tests/smoke.php
+
+  otp-legacy:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - laravel: '9.52.24'
+            php: '8.0'
+          - laravel: '10.50.5'
+            php: '8.1'
+          - laravel: '11.57.2'
+            php: '8.2'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          tools: composer:v2
+          coverage: none
+      # These historical framework versions are installed only to verify compatibility.
+      - name: Install legacy test dependencies
+        run: |
+          composer config policy.advisories.block false
+          composer require --dev --no-interaction --prefer-dist --no-plugins --no-scripts "laravel/framework:${{ matrix.laravel }}"
       - run: php -d error_reporting=32767 tests/smoke.php
