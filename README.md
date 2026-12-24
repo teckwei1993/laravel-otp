@@ -6,8 +6,11 @@
 
 ## Introduction
 
-A package for Laravel One Time Password (OTP) generator and validation without Eloquent Model, since it done by *Cache*.
-The cache connection same as your laravel cache config and it supported: "apc", "array", "database", "file", "memcached", "redis"
+Generate and validate one-time passwords (OTPs) using Laravel's cache.
+
+This version supports Laravel 9–13. The package requires PHP 8.0.2 or later, and each Laravel version has its own PHP requirements. Use the 1.x release series if your application runs Laravel 5–8.
+
+The default cache store must support Laravel atomic locks. Redis, database, and Memcached are suitable when all application instances use the same cache. A file cache works on a single host with shared access to that cache directory. The array store is suitable for tests within one PHP process. Database caching requires both the cache and cache-lock tables.
 
 ## Installation
 
@@ -17,29 +20,11 @@ The cache connection same as your laravel cache config and it supported: "apc", 
 composer require teckwei1993/laravel-otp
 ```
 
-### Add Service Provider & Facade
-
-**For Laravel 5.5+**
-
-Once the package is added, the service provider and facade will be auto discovered.
-
-**For Laravel 5.2 / 5.3 / 5.4**
-
-Add the ServiceProvider to the providers array in `config/app.php`:
-
-```php
-Teckwei1993\Otp\OtpServiceProvider::class
-```
-
-Add the Facade to the aliases array in `config/app.php`:
-
-```php
-'Otp' => Teckwei1993\Otp\OtpFacade::class
-```
+Laravel automatically discovers the service provider and the `Otp` facade.
 
 ## Configuration
 
-Publish config and language file
+The package loads its default config and translations automatically. Publish them to customize the settings or translations.
 
 ```bash
 php artisan vendor:publish --provider="Teckwei1993\Otp\OtpServiceProvider"
@@ -70,7 +55,7 @@ Otp::generate(string $identifier)
 #### Sample
 
 ```php
-use OTP;
+use Otp;
 
 // in controller
 
@@ -91,7 +76,7 @@ Otp::validate(string $identifier, string $password)
 #### Sample
 
 ```php
-use OTP;
+use Otp;
 
 // in controller
 
@@ -135,7 +120,7 @@ $result = Otp::validate('reg:name@domain.com', '123456');
 }
 ```
 
-* Reached the maximum allowed attempts, default 10 times with each identifier
+* Reached the maximum allowed attempts, default 5 times with each identifier
 
 ### Validate OTP by Laravel Validation
 
@@ -241,7 +226,7 @@ $request->validate([
 ]);
 ```
 
-* `setSensitive($boolean)`: Requiring correct input of uppercase and lowercase letters. Default: true
+* `setSensitive($boolean)`: Requiring correct input of uppercase and lowercase letters. Default: false
 
 ### Generate OTP with seperate password
 
@@ -311,7 +296,7 @@ $request->validate([
 ```
 
 * `setSkip($boolean)`: Skip using the password when validate, which means you can reuse the password again. Default: false
-* When there is an error response to the form request, it will skip using the password, but remember to `OTP::validate(...)`  in controller.
+* When there is an error response to the form request, it will skip using the password, but remember to `Otp::validate(...)`  in controller.
 
 ### Delete OTP
 
