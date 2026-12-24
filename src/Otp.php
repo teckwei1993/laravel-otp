@@ -59,19 +59,28 @@ class Otp
         $array = $this->repeated ? $this->readData($identifier, []) : [];
         $password = $this->generateNewPassword();
         if(!$this->sensitive) $password = strtoupper($password);
+        $lifetime = (int) ($this->expires * 60);
+        if ($lifetime < 1) {
+            throw new \InvalidArgumentException('The OTP expiry must be positive.');
+        }
+        $now = time();
         $array[md5($password)] = [
-            'expires' => time()+$this->expires*60,
-            'data' => $this->data
+            'expires' => $now + $lifetime,
+            'retain_until' => $now + 3 * $lifetime,
+            'data' => $this->data,
         ];
-        $this->writeData($identifier, $array);
+        $this->writeCodes($identifier, $array);
         return $password;
     }
 
     public function validate(string $identifier = null, string $password = null, array $options = []): object
     {
-        if(!empty($options)) foreach(['attempts','sensitive','disposable','skip'] as $value){
+        if(!empty($options)) foreach(['attempts','sensitive','disposable'] as $value){
             if(isset($options[$value])) $this->{$value} = $options[$value];
         }
+
+        $skip = $options['skip'] ?? $this->skip;
+        $this->skip = false;
 
         if($password === null){
             if($identifier === null){
@@ -81,7 +90,7 @@ class Otp
             $identifier = null;
         }
 
-        if($this->demo && in_array($password,$this->demo_passwords)){
+        if ($this->demo && app()->environment(['local', 'testing']) && in_array($password, $this->demo_passwords)) {
             return (object) [
                 'status' => true,
                 'demo' => true
@@ -124,7 +133,7 @@ class Otp
             $response['data'] = $codes[md5($password)]['data'];
         }
 
-        if(!$this->skip) $this->forget($identifier, !$this->disposable ? $password : null);
+        if(!$skip) $this->forget($identifier, !$this->disposable ? $password : null);
         $this->resetAttempt($identifier);
 
         return (object) $response;
@@ -139,7 +148,7 @@ class Otp
                 return false;
             }
             unset($codes[md5($password)]);
-            $this->writeData($identifier, $codes);
+            $this->writeCodes($identifier, $codes);
             return true;
         }
 
@@ -171,9 +180,17 @@ class Otp
                 throw new \InvalidArgumentException('The OTP format must have a non-empty alphabet.');
             }
 
+            if (!$lengths) {
+                throw new \InvalidArgumentException('The OTP must have at least one segment.');
+            }
+
             $password = [];
             $lastIndex = strlen($alphabet) - 1;
             foreach ($lengths as $length) {
+                if ((!is_int($length) && !(is_string($length) && ctype_digit($length))) || $length < 1) {
+                    throw new \InvalidArgumentException('Each OTP segment length must be a positive integer.');
+                }
+
                 $segment = '';
                 for ($index = 0; $index < $length; $index++) {
                     $segment .= $alphabet[random_int(0, $lastIndex)];
@@ -187,13 +204,38 @@ class Otp
         }    
     }
 
-    private function writeData(string $key, $value)
+    private function writeCodes(string $identifier, array $codes)
     {
-        $expires = $this->expires;
-        if (version_compare(Application::VERSION, '5.8.0', '>=')) {
-            $expires *= 60;
+        $now = time();
+        $retainUntil = $now;
+        foreach ($codes as $key => $code) {
+            // Keep the original validity of codes stored before retain_until was added.
+            $retention = $code['retain_until'] ?? ($code['expires'] + (int) ($this->expires * 120));
+            if ($retention <= $now) {
+                unset($codes[$key]);
+                continue;
+            }
+
+            $codes[$key]['retain_until'] = $retention;
+            $retainUntil = max($retainUntil, $retention);
         }
-        return Cache::put($this->prefix.$key, $value, $expires*3);
+
+        if (!$codes) {
+            $this->deleteData($identifier);
+            return;
+        }
+
+        $this->writeData($identifier, $codes, $retainUntil - $now);
+    }
+
+    private function writeData(string $key, $value, ?int $ttl = null)
+    {
+        $ttl = $ttl ?? (int) ($this->expires * 180);
+        if (version_compare(Application::VERSION, '5.8.0', '<')) {
+            $ttl = (int) ceil($ttl / 60);
+        }
+
+        return Cache::put($this->prefix.$key, $value, $ttl);
     }
 
     private function readData(string $key, $default = null)

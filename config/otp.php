@@ -74,7 +74,7 @@ return [
     'prefix' => 'OTPPX_',
 
     /*
-     * Demo mode for development purposes, no need to use real password to validate.
+     * Demo mode accepts the configured demo passwords only in the local and testing environments.
      */
 
     'demo' => env('OTP_DEMO', false),

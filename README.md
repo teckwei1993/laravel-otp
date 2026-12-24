@@ -341,7 +341,7 @@ Add the following Key-Value pair to the `.env` file in the Laravel application.
 OTP_DEMO=true
 ```
 
-* Demo mode for development purposes, no need to use real password to validate.
+* Demo mode accepts the configured demo passwords only in the local and testing environments.
 * Default demo password: "1234", "123456", "12345678"
 
 ## Contribution
