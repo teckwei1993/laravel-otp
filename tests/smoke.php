@@ -91,6 +91,48 @@ try {
     $otp->resetAttempt('attempts');
     check($otp->validate('attempts', 'bad')->error === 'invalid', 'Reset attempt limit');
 
+    $code = $app->make(Otp::class)->generate('skip-option');
+    $otp = $app->make(Otp::class);
+    check($otp->validate('skip-option', $code, ['skip' => true])->status, 'Peek via validation options');
+    check($otp->validate('skip-option', $code)->status, 'Normal validation consumes after peeking');
+    check(!$otp->validate('skip-option', $code)->status, 'Skip does not persist after validating');
+
+    $code = $otp->generate('skip-setter');
+    check($otp->setSkip(true)->validate('skip-setter', $code)->status, 'Peek via fluent setter');
+    check($otp->validate('skip-setter', $code)->status, 'Normal validation consumes after the fluent peek');
+    check(!$otp->validate('skip-setter', $code)->status, 'Fluent skip applies to one validation');
+
+    $app->instance('env', 'production');
+    $app['config']->set('otp.demo', true);
+    $app['config']->set('otp.demo_passwords', ['demo-check']);
+    $demoOtp = $app->make(Otp::class);
+    check(!$demoOtp->validate('demo', 'demo-check')->status, 'Production does not accept demo codes');
+    $app->instance('env', 'testing');
+    check(($demoOtp->validate('demo', 'demo-check')->demo ?? false) === true, 'Testing accepts configured demo codes');
+
+    try {
+        $otp->generate('invalid-length', ['length' => 0]);
+        throw new RuntimeException('Zero length unexpectedly accepted');
+    } catch (InvalidArgumentException $exception) {
+        check(!Cache::has('OTPPX_invalid-length'), 'Invalid length leaves no cached OTP');
+    }
+
+    $otp->setRepeated(true)->setLength(6)->setCustomize('B')->generate('mixed-expiry', ['expires' => 5]);
+    Cache::put('OTPPX_old-record', [
+        md5('LEGACY') => ['expires' => time() + 3600, 'data' => null],
+    ], 10800);
+    $otp->generate('old-record', ['expires' => 5]);
+    $otp->setCustomize('A')->generate('mixed-expiry', ['expires' => 60]);
+    $otp->setCustomize('C')->generate('mixed-expiry', ['expires' => 5]);
+    check($otp->forget('mixed-expiry', 'CCCCCC'), 'Forgetting one code retains the other cache entries');
+    try {
+        Illuminate\Support\Carbon::setTestNow(Illuminate\Support\Carbon::now()->addMinutes(16));
+        check(isset(Cache::get('OTPPX_mixed-expiry', [])[md5('AAAAAA')]), 'Shorter OTP keeps the longer cache entry');
+        check(isset(Cache::get('OTPPX_old-record', [])[md5('LEGACY')]), 'Existing cache format retains its validity');
+    } finally {
+        Illuminate\Support\Carbon::setTestNow();
+    }
+
     $concurrentCode = OtpFacade::generate('concurrent');
     $workers = [];
     for ($worker = 0; $worker < 4; $worker++) {

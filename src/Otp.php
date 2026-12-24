@@ -65,11 +65,17 @@ class Otp
                 $password = strtoupper($password);
             }
 
+            $lifetime = (int) ($this->expires * 60);
+            if ($lifetime < 1) {
+                throw new InvalidArgumentException('The OTP expiry must be positive.');
+            }
+            $now = time();
             $codes[md5($password)] = [
-                'expires' => time() + $this->expires * 60,
+                'expires' => $now + $lifetime,
+                'retain_until' => $now + 3 * $lifetime,
                 'data' => $this->data,
             ];
-            $this->writeData($identifier, $codes);
+            $this->writeCodes($identifier, $codes);
 
             return $password;
         });
@@ -77,9 +83,12 @@ class Otp
 
     public function validate(?string $identifier = null, ?string $password = null, array $options = []): object
     {
-        if(!empty($options)) foreach(['attempts','sensitive','disposable','skip'] as $value){
+        if(!empty($options)) foreach(['attempts','sensitive','disposable'] as $value){
             if(isset($options[$value])) $this->{$value} = $options[$value];
         }
+
+        $skip = $options['skip'] ?? $this->skip;
+        $this->skip = false;
 
         if($password === null){
             if($identifier === null){
@@ -89,7 +98,7 @@ class Otp
             $identifier = null;
         }
 
-        if($this->demo && in_array($password,$this->demo_passwords)){
+        if ($this->demo && app()->environment(['local', 'testing']) && in_array($password, $this->demo_passwords)) {
             return (object) [
                 'status' => true,
                 'demo' => true
@@ -98,12 +107,12 @@ class Otp
 
         $identifier ??= session()->getId();
 
-        return $this->withIdentifierLock($identifier, function () use ($identifier, $password) {
-            return $this->validateCode($identifier, $password);
+        return $this->withIdentifierLock($identifier, function () use ($identifier, $password, $skip) {
+            return $this->validateCode($identifier, $password, $skip);
         });
     }
 
-    private function validateCode(string $identifier, string $password): object
+    private function validateCode(string $identifier, string $password, $skip): object
     {
         $attemptKey = '_attempt_'.$identifier;
         $attempt = $this->readData($attemptKey, 0);
@@ -133,14 +142,14 @@ class Otp
             $response['data'] = $code['data'];
         }
 
-        if (!$this->skip) {
+        if (!$skip) {
             if ($this->disposable) {
                 if (!$this->deleteData($identifier)) {
                     throw new RuntimeException('Unable to consume the OTP.');
                 }
             } else {
                 unset($codes[$codeKey]);
-                $this->writeData($identifier, $codes);
+                $this->writeCodes($identifier, $codes);
             }
         }
 
@@ -166,7 +175,7 @@ class Otp
             }
 
             unset($codes[$codeKey]);
-            $this->writeData($identifier, $codes);
+            $this->writeCodes($identifier, $codes);
 
             return true;
         });
@@ -231,9 +240,36 @@ class Otp
         return $store->lock($lockKey, 10)->block(5, $operation);
     }
 
-    private function writeData(string $key, $value): void
+    private function writeCodes(string $identifier, array $codes)
     {
-        if (!Cache::put($this->prefix.$key, $value, (int) ($this->expires * 180))) {
+        $now = time();
+        $retainUntil = $now;
+        foreach ($codes as $key => $code) {
+            // Keep the original validity of codes stored before retain_until was added.
+            $retention = $code['retain_until'] ?? ($code['expires'] + (int) ($this->expires * 120));
+            if ($retention <= $now) {
+                unset($codes[$key]);
+                continue;
+            }
+
+            $codes[$key]['retain_until'] = $retention;
+            $retainUntil = max($retainUntil, $retention);
+        }
+
+        if (!$codes) {
+            if (!$this->deleteData($identifier)) {
+                throw new RuntimeException('Unable to consume the OTP.');
+            }
+            return;
+        }
+
+        $this->writeData($identifier, $codes, $retainUntil - $now);
+    }
+
+    private function writeData(string $key, $value, ?int $ttl = null): void
+    {
+        $ttl = $ttl ?? (int) ($this->expires * 180);
+        if (!Cache::put($this->prefix.$key, $value, $ttl)) {
             throw new RuntimeException('Unable to write OTP data to the cache.');
         }
     }
