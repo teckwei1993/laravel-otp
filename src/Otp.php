@@ -27,7 +27,7 @@ class Otp
     public function __construct()
     {
         foreach(['format','customize','length','separator','sensitive','expires','attempts','repeated','disposable','prefix','data','demo','demo_passwords'] as $value){
-            if(!empty(config('otp.'.$value))) $this->{$value} = config('otp.'.$value);
+            $this->{$value} = config('otp.'.$value, $this->{$value});
         }
     }
 
@@ -166,9 +166,19 @@ class Otp
 
             $lengths = is_array($this->length) ? $this->length : [$this->length];
 
+            $alphabet = $formats[$this->format] ?? null;
+            if (!is_string($alphabet) || $alphabet === '') {
+                throw new \InvalidArgumentException('The OTP format must have a non-empty alphabet.');
+            }
+
             $password = [];
-            foreach($lengths as $length){
-                $password[] = substr(str_shuffle(str_repeat($x=$formats[$this->format], ceil($length/strlen($x)) )),1, $length);
+            $lastIndex = strlen($alphabet) - 1;
+            foreach ($lengths as $length) {
+                $segment = '';
+                for ($index = 0; $index < $length; $index++) {
+                    $segment .= $alphabet[random_int(0, $lastIndex)];
+                }
+                $password[] = $segment;
             }
 
             return implode($this->separator, $password);

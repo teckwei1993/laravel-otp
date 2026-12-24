@@ -39,7 +39,7 @@ Add the Facade to the aliases array in `config/app.php`:
 
 ## Configuration
 
-Publish config and language file
+The package loads its default configuration and translations automatically. Publish them to customize the settings or translations.
 
 ```bash
 php artisan vendor:publish --provider="Teckwei1993\Otp\OtpServiceProvider"
@@ -135,7 +135,7 @@ $result = Otp::validate('reg:name@domain.com', '123456');
 }
 ```
 
-* Reached the maximum allowed attempts, default 10 times with each identifier
+* Reached the maximum allowed attempts, default 5 times with each identifier
 
 ### Validate OTP by Laravel Validation
 
@@ -241,7 +241,7 @@ $request->validate([
 ]);
 ```
 
-* `setSensitive($boolean)`: Requiring correct input of uppercase and lowercase letters. Default: true
+* `setSensitive($boolean)`: Requiring correct input of uppercase and lowercase letters. Default: false
 
 ### Generate OTP with seperate password
 

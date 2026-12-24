@@ -14,6 +14,7 @@ class OtpServiceProvider extends ServiceProvider
      */
     public function register()
     {
+        $this->mergeConfigFrom(__DIR__.'/../config/otp.php', 'otp');
         $this->app->alias(Otp::class, 'otp');
     }
 
@@ -34,7 +35,7 @@ class OtpServiceProvider extends ServiceProvider
             return;
         }
 
-        $this->loadTranslationsFrom(__DIR__.'/../lang', 'otp');
+        $this->loadTranslationsFrom(__DIR__.'/../resources/lang', 'otp');
  
         $this->publishes([
             __DIR__.'/../resources/lang' => $this->app->langPath('vendor/otp'),
